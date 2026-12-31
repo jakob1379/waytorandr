@@ -30,6 +30,8 @@ jobs:
       - name: Install Nix
         if: ${{ !env.ACT }}
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+        with:
+          source-tag: v3.24.5
 
       - name: Cache Nix store
         if: ${{ !env.ACT }}
@@ -68,6 +70,8 @@ jobs:
 
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa
+        with:
+          source-tag: v3.24.5
 
       - name: Restore Nix store
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569
