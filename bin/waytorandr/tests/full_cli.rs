@@ -142,6 +142,25 @@ fn configured_builtin_output_applies_to_set_and_auto_layout_default() -> Result<
 }
 
 #[test]
+fn set_auto_enables_a_blank_builtin_panel_without_saved_layouts() -> Result<(), Box<dyn Error>> {
+    for platform in SIMULATED_BACKENDS {
+        let env = TestEnvironment::new(platform)?;
+        let mut topology = alternate_topology();
+        for output in topology.outputs.values_mut() {
+            output.enabled = false;
+        }
+        env.write_backend_topology(&topology)?;
+
+        let auto = env.run_json(["set", "auto", "--json"])?;
+        assert_eq!(auto["selection"], "auto");
+        assert_eq!(auto["target"], "builtin");
+        assert!(env.backend_topology()?.outputs["eDP-1"].enabled);
+    }
+
+    Ok(())
+}
+
+#[test]
 fn save_without_name_uses_detected_layout() -> Result<(), Box<dyn Error>> {
     let env = TestEnvironment::new("wlroots")?;
 

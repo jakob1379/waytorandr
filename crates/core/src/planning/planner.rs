@@ -7,7 +7,7 @@ use crate::profile::Profile;
 
 mod presets;
 
-pub use presets::{detect_layout, detect_preset};
+pub use presets::{detect_layout, detect_preset, topology_is_blank_internal_only};
 
 #[derive(Debug, Clone)]
 #[non_exhaustive]
