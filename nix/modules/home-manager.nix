@@ -91,6 +91,7 @@ in {
         ExecStart = "${getExe' cfg.package "waytorandrd"}";
         Environment = lib.mapAttrsToList (name: value: "${name}=${value}") cfg.environment;
         Restart = "always";
+        RestartSec = 3;
         Slice = "background.slice";
       };
 

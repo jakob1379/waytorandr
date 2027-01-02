@@ -34,7 +34,7 @@ pub(super) fn resolve_daemon_binary_from_current_exe(current_exe: &Path) -> Resu
 
 pub(super) fn render_unit(daemon_path: &Path) -> String {
     format!(
-        "[Unit]\nDescription=Wayland display profile daemon\nDocumentation={DOCS_URL}\nConditionEnvironment=WAYLAND_DISPLAY\n\n[Service]\nType=simple\nExecStart={}\nRestart=always\nSlice=background.slice\n\n[Install]\nWantedBy={INSTALL_TARGET}\n",
+        "[Unit]\nDescription=Wayland display profile daemon\nDocumentation={DOCS_URL}\nConditionEnvironment=WAYLAND_DISPLAY\n\n[Service]\nType=simple\nExecStart={}\nRestart=always\nRestartSec=3\nSlice=background.slice\n\n[Install]\nWantedBy={INSTALL_TARGET}\n",
         quote_systemd_value(daemon_path.as_os_str())
     )
 }
@@ -56,6 +56,7 @@ mod tests {
         assert!(unit.contains("ConditionEnvironment=WAYLAND_DISPLAY"));
         assert!(unit.contains(&format!("Documentation={}", env!("CARGO_PKG_REPOSITORY"))));
         assert!(unit.contains("ExecStart=\"/tmp/waytorandrd\""));
+        assert!(unit.contains("\nRestart=always\nRestartSec=3\n"));
         assert!(unit.contains("WantedBy=default.target"));
     }
 

@@ -23,7 +23,7 @@ pub(crate) fn run_watch_loop(
     let mut capabilities = backend.capabilities();
     let mut watcher = backend.watch_outputs()?;
 
-    record_daemon_started(state_store, capabilities.backend)?;
+    warn_if_state_not_saved(record_daemon_started(state_store, capabilities.backend));
     enforce_initial_policy(
         backend.as_ref(),
         store,
@@ -73,7 +73,8 @@ fn run_watch_step(
                 capabilities.backend,
                 &topology,
                 no_hooks,
-            )
+            );
+            Ok(())
         }
         Ok(None) => {
             let poll_elapsed = poll_start.elapsed();
@@ -101,7 +102,7 @@ fn run_watch_step(
             let (next_capabilities, next_watcher) = reconnect(backend)?;
             *capabilities = next_capabilities;
             *watcher = next_watcher;
-            record_daemon_started(state_store, capabilities.backend)?;
+            warn_if_state_not_saved(record_daemon_started(state_store, capabilities.backend));
             tracing::info!(backend = %capabilities.backend, "backend reconnected");
             enforce_initial_policy(
                 backend.as_ref(),
@@ -122,9 +123,13 @@ fn handle_topology_change(
     backend_kind: BackendKind,
     topology: &Topology,
     no_hooks: bool,
-) -> Result<()> {
+) {
     let change_start = Instant::now();
-    workflow::persist_observed_runtime_state(state_store, Some(backend_kind), topology)?;
+    warn_if_state_not_saved(workflow::persist_observed_runtime_state(
+        state_store,
+        Some(backend_kind),
+        topology,
+    ));
     tracing::info!(fingerprint = %topology.fingerprint(), "topology changed");
     enforce_initial_policy(
         backend,
@@ -140,7 +145,15 @@ fn handle_topology_change(
         state_fingerprint = %topology.state_fingerprint(),
         "daemon topology change handling completed"
     );
-    Ok(())
+}
+
+fn warn_if_state_not_saved(result: Result<(), impl Into<anyhow::Error>>) {
+    if let Err(err) = result {
+        tracing::warn!(
+            error = %format!("{:#}", err.into()),
+            "failed to save daemon state; continuing without it"
+        );
+    }
 }
 
 fn enforce_initial_policy(
@@ -205,10 +218,11 @@ mod tests {
     use anyhow::anyhow;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::MutexGuard;
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    use std::sync::{Arc, MutexGuard};
     use waytorandr_core::{
         ApplyResult, CoreError, CoreResult, LayoutPlan, OutputState, Position, ValidationResult,
+        VirtualPreset,
     };
 
     static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -340,8 +354,60 @@ mod tests {
         assert!(err.to_string().contains("reconnect failed"));
     }
 
+    #[test]
+    fn watch_step_applies_layout_when_state_cannot_be_saved() {
+        let _guard = env_guard();
+        let mut topology = watch_topology("eDP-1");
+        topology.outputs.get_mut("eDP-1").expect("panel").enabled = false;
+
+        for poll in [
+            Ok(Some(topology.clone())),
+            Err(CoreError::Backend {
+                source: anyhow!("watch failed"),
+            }),
+        ] {
+            let _env = TestEnv::new();
+            let state_store = StateStore::bootstrap().expect("bootstrap state store");
+            let store = ProfileStore::bootstrap().expect("bootstrap profile store");
+            store
+                .set_setup_default_layout(&topology.setup_fingerprint(), VirtualPreset::Builtin)
+                .expect("save default layout");
+            std::fs::remove_dir(state_store.dir()).expect("make state unwritable");
+            let apply_calls = Arc::new(AtomicUsize::new(0));
+            let mut backend: Box<dyn Backend> = Box::new(TestBackend {
+                backend: BackendKind::Test,
+                topology: topology.clone(),
+                apply_calls: apply_calls.clone(),
+            });
+            let mut capabilities = Capabilities::new(BackendKind::Test);
+            let mut watcher = boxed_watcher(poll);
+
+            let result = run_watch_step(
+                &mut backend,
+                &store,
+                &state_store,
+                &mut capabilities,
+                &mut watcher,
+                &mut |_| {
+                    Ok((
+                        Capabilities::new(BackendKind::Test),
+                        boxed_watcher(Ok(None)),
+                    ))
+                },
+                false,
+            );
+
+            assert_eq!(apply_calls.load(Ordering::Relaxed), 1);
+            result.expect("watch step");
+        }
+    }
+
     fn boxed_backend(backend: BackendKind, topology: Topology) -> Box<dyn Backend> {
-        Box::new(TestBackend { backend, topology })
+        Box::new(TestBackend {
+            backend,
+            topology,
+            apply_calls: Arc::default(),
+        })
     }
 
     fn boxed_watcher(next: CoreResult<Option<Topology>>) -> Box<dyn OutputWatcher> {
@@ -360,11 +426,14 @@ mod tests {
     struct TestBackend {
         backend: BackendKind,
         topology: Topology,
+        apply_calls: Arc<AtomicUsize>,
     }
 
     impl Backend for TestBackend {
         fn capabilities(&self) -> Capabilities {
-            Capabilities::new(self.backend)
+            let mut capabilities = Capabilities::new(self.backend);
+            capabilities.can_validate = true;
+            capabilities
         }
 
         fn enumerate_outputs(&self) -> CoreResult<Topology> {
@@ -377,12 +446,17 @@ mod tests {
 
         fn validate(&self, plan: &LayoutPlan) -> CoreResult<ValidationResult> {
             let _ = plan;
-            Ok(ValidationResult::unsupported(None))
+            Ok(ValidationResult::supported(None))
         }
 
         fn apply(&self, plan: &LayoutPlan) -> CoreResult<ApplyResult> {
             let _ = plan;
-            Ok(ApplyResult::failed(None, None))
+            self.apply_calls.fetch_add(1, Ordering::Relaxed);
+            let mut applied = self.topology.clone();
+            for output in applied.outputs.values_mut() {
+                output.enabled = true;
+            }
+            Ok(ApplyResult::applied(None, Some(applied)))
         }
     }
 
