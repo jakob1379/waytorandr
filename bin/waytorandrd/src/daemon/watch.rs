@@ -150,7 +150,7 @@ fn handle_topology_change(
 fn warn_if_state_not_saved(result: Result<(), impl Into<anyhow::Error>>) {
     if let Err(err) = result {
         tracing::warn!(
-            error = %format!("{:#}", err.into()),
+            error = format!("{:#}", err.into()),
             "failed to save daemon state; continuing without it"
         );
     }
