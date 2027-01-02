@@ -500,6 +500,47 @@ fn enforce_topology_policy_leaves_blank_topologies_unapplied_without_defaults(
 }
 
 #[test]
+fn enforce_topology_policy_enables_a_blank_builtin_panel_without_saved_layouts(
+) -> Result<(), Box<dyn Error>> {
+    with_test_state_dir(|| {
+        let state_store = StateStore::bootstrap()?;
+        let store = ProfileStore::bootstrap()?;
+        let apply_calls = Arc::new(Mutex::new(0));
+        let backend = StubBackend {
+            enumerated_topology: Topology {
+                outputs: HashMap::from([(
+                    "eDP-1".to_string(),
+                    daemon_output_state("eDP-1", false),
+                )]),
+            },
+            applied_topology: Some(Topology {
+                outputs: HashMap::from([("eDP-1".to_string(), daemon_output_state("eDP-1", true))]),
+            }),
+            test_success: true,
+            validation_failure: None,
+            validation_message: None,
+            apply_calls: apply_calls.clone(),
+            test_calls: Arc::new(Mutex::new(0)),
+        };
+
+        enforce_topology_policy(&backend, &store, &state_store, false)?;
+
+        assert_eq!(
+            *apply_calls
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            1
+        );
+        let state = state_store
+            .load_state()?
+            .ok_or_else(|| std::io::Error::other("state should exist"))?;
+        assert_eq!(state.last_profile.as_deref(), Some("builtin"));
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
 fn enforce_topology_policy_returns_error_after_repeated_topology_changes(
 ) -> Result<(), Box<dyn Error>> {
     with_test_state_dir(|| {
@@ -861,14 +902,14 @@ fn unsafe_remembered_layout_is_not_applied() -> Result<(), Box<dyn Error>> {
         let state_store = StateStore::bootstrap()?;
         let store = ProfileStore::bootstrap()?;
         let current = Topology {
-            outputs: HashMap::from([("eDP-1".to_string(), daemon_output_state("eDP-1", false))]),
+            outputs: HashMap::from([("DP-1".to_string(), daemon_output_state("DP-1", false))]),
         };
         let remembered = current.clone();
         let apply_calls = Arc::new(Mutex::new(0));
         let test_calls = Arc::new(Mutex::new(0));
         let backend = StubBackend {
             enumerated_topology: Topology {
-                outputs: HashMap::from([("eDP-1".to_string(), daemon_output_state("eDP-1", true))]),
+                outputs: HashMap::from([("DP-1".to_string(), daemon_output_state("DP-1", true))]),
             },
             applied_topology: None,
             test_success: true,
@@ -908,7 +949,7 @@ fn unsafe_remembered_layout_is_not_applied() -> Result<(), Box<dyn Error>> {
                 .remembered_setups
                 .get(&current.setup_fingerprint())
                 .map(Topology::fingerprint),
-            Some("eDP-1:off".to_string())
+            Some("DP-1:off".to_string())
         );
         Ok(())
     })?;

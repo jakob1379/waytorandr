@@ -432,6 +432,22 @@ fn topology_has_internal_output(
     })
 }
 
+/// Whether every real output is a built-in panel and none of them is enabled.
+///
+/// Returns `false` when no real output is connected.
+#[must_use]
+pub fn topology_is_blank_internal_only(
+    topology: &Topology,
+    builtin_output: Option<&OutputIdentity>,
+) -> bool {
+    topology_has_internal_output(topology, builtin_output)
+        && topology
+            .outputs
+            .values()
+            .filter(|state| is_real_output(state))
+            .all(|state| !state.enabled && is_internal_output(state, builtin_output))
+}
+
 /// Infer a horizontal, vertical, or mirror preset from enabled, non-ignored, non-virtual outputs.
 ///
 /// Vertical stacks may share a left edge or a horizontal center within half a pixel.

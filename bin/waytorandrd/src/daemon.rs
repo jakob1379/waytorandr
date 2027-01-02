@@ -258,7 +258,7 @@ fn maybe_apply_matching_profile(
                 decision = "setup_default_layout",
                 "daemon profile selection completed"
             );
-            tracing::info!(layout = %preset, "selected explicit default layout for current topology");
+            tracing::info!(layout = %preset, "selected virtual layout for current topology");
             let plan = Planner::plan_from_preset(
                 preset,
                 topology,

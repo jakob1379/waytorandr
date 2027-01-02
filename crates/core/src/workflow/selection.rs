@@ -1,6 +1,6 @@
 use crate::error::{CoreError, CoreResult};
 use crate::model::{Topology, VirtualPreset};
-use crate::planning::{LayoutPlan, Matcher, Planner};
+use crate::planning::{topology_is_blank_internal_only, LayoutPlan, Matcher, Planner};
 use crate::profile::{Hooks, OutputMatcher, Profile};
 use crate::state::State;
 use crate::store::ProfilesSettings;
@@ -63,6 +63,10 @@ pub fn select_profile_application_target(
         if remembered.has_enabled_real_outputs() {
             return ProfileSelectionDecision::RememberedLayout(remembered.clone());
         }
+    }
+
+    if topology_is_blank_internal_only(topology, settings.builtin_output.as_ref()) {
+        return ProfileSelectionDecision::SetupDefaultLayout(VirtualPreset::Builtin);
     }
 
     ProfileSelectionDecision::NoMatch
@@ -228,6 +232,88 @@ mod tests {
 
         assert!(matches!(
             select_profile_application_target(&topology, &profiles, &settings, &state),
+            ProfileSelectionDecision::NoMatch
+        ));
+    }
+
+    fn blank_selection_topology(connectors: &[&str]) -> Topology {
+        Topology {
+            outputs: connectors
+                .iter()
+                .map(|connector| {
+                    let mut state = selection_output_state(connector);
+                    state.enabled = false;
+                    ((*connector).to_string(), state)
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn select_profile_application_target_prefers_saved_default_over_builtin_fallback() {
+        let topology = blank_selection_topology(&["eDP-1"]);
+        let mut settings = ProfilesSettings::default();
+        settings.set_setup_default_profile(&topology.setup_fingerprint(), "default");
+        let profiles = vec![selection_profile("default", "eDP-1")];
+
+        let selected =
+            select_profile_application_target(&topology, &profiles, &settings, &State::default());
+
+        assert_eq!(
+            selected
+                .selected_profile()
+                .map(|profile| profile.name.as_str()),
+            Some("default")
+        );
+    }
+
+    #[test]
+    fn select_profile_application_target_falls_back_to_builtin_only_for_blank_internal_outputs() {
+        let select = |topology: &Topology, settings: &ProfilesSettings| {
+            select_profile_application_target(topology, &[], settings, &State::default())
+        };
+        let settings = ProfilesSettings::default();
+        let panel = blank_selection_topology(&["eDP-1"]);
+        let external = blank_selection_topology(&["DP-1"]);
+
+        assert!(matches!(
+            select(&panel, &settings),
+            ProfileSelectionDecision::SetupDefaultLayout(VirtualPreset::Builtin)
+        ));
+
+        let mut blank_remembered = State::default();
+        blank_remembered
+            .remembered_setups
+            .insert(panel.setup_fingerprint(), panel.clone());
+        assert!(matches!(
+            select_profile_application_target(&panel, &[], &settings, &blank_remembered),
+            ProfileSelectionDecision::SetupDefaultLayout(VirtualPreset::Builtin)
+        ));
+
+        let mut lit_panel = panel.clone();
+        lit_panel.outputs.get_mut("eDP-1").unwrap().enabled = true;
+        for topology in [
+            lit_panel,
+            external.clone(),
+            blank_selection_topology(&["eDP-1", "DP-1"]),
+            blank_selection_topology(&[]),
+        ] {
+            assert!(matches!(
+                select(&topology, &settings),
+                ProfileSelectionDecision::NoMatch
+            ));
+        }
+
+        let settings = ProfilesSettings {
+            builtin_output: Some(OutputIdentity::new("DP-1")),
+            ..ProfilesSettings::default()
+        };
+        assert!(matches!(
+            select(&external, &settings),
+            ProfileSelectionDecision::SetupDefaultLayout(VirtualPreset::Builtin)
+        ));
+        assert!(matches!(
+            select(&panel, &settings),
             ProfileSelectionDecision::NoMatch
         ));
     }

@@ -117,7 +117,7 @@ Configure it under `settings.notifications` in the config file (see below).
 
 Built-in `set` targets:
 
-- `auto` - recover blank internal-only topologies with the built-in fallback, then apply the setup default or best matching saved profile when the current outputs have strong live identity
+- `auto` - apply the setup default or best matching saved profile when the current outputs have strong live identity; if none applies and only built-in panels are connected, all of them off, turn them on
 - `off` - disable external outputs and keep built-in panels on when present
 - `external` - prefer external outputs; if none are present, keep built-in panels enabled
 - `builtin` - disable external outputs and enable built-in panels
@@ -225,13 +225,13 @@ Then enable it with `noctalia msg plugins enable jakob1379/waytorandr`, add a ba
 
 `waytorandrd` watches for physical display changes such as dock, undock, and
 hotplug events. It does not react to compositor-only layout changes on an
-unchanged set of connected displays. If the current topology is blank and only
-built-in/internal panels are connected, it applies an immutable built-in fallback
-before user defaults or saved profiles. Otherwise, when the physical setup
-changes, it tries the configured default profile or virtual layout for the current fingerprint,
-then the best matching saved profile, then a remembered layout for that setup,
-and finally falls back to remembering the current topology. Remembered layouts
-that would leave all real outputs disabled are skipped instead of being reused.
+unchanged set of connected displays. When the physical setup changes, it tries
+the configured default profile or virtual layout for the current fingerprint,
+then the best matching saved profile, then a remembered layout for that setup.
+If none of these applies and only built-in panels are connected, all of them
+off, it turns them on with the `builtin` layout. Otherwise it remembers the
+current topology. Remembered layouts that would leave all real outputs disabled
+are skipped instead of being reused.
 Blank layouts are not remembered as setup state.
 Automatic profile apply is skipped when the current topology only has weak,
 connector-only output identity; cached monitor identity is not treated as live
@@ -266,6 +266,30 @@ waytorandr service status
 `waytorandr service install` writes an absolute path to the sibling `waytorandrd`
 binary into the user unit; command discovery still depends on the `waytorandr`
 binary you invoked.
+
+### Recover from a powered-off dock monitor
+
+Some docks, DisplayLink (`evdi`) ones in particular, can keep reporting a monitor
+as connected after you turn it off with its own power button. The daemon then
+sees no display change, so a layout that turns the laptop panel off stays in
+place and every screen is dark. Bind a key to the `builtin` layout to get the
+panel back without seeing the screen, for example in niri:
+
+```kdl
+Mod+Ctrl+P allow-when-locked=true hotkey-overlay-title="Recover: Built-in Display Only" { spawn "waytorandr" "set" "builtin"; }
+```
+
+`allow-when-locked=true` makes the key work on the lock screen too. Once the
+monitor is back on, run `waytorandr set auto` to return to the setup's default
+or best matching saved profile.
+
+On KDE Plasma, add `--force` to both commands. KScreen can't validate a layout
+before applying it, so waytorandr refuses to apply one without `--force`. The
+daemon has no such option, so it can't turn the panel on there by itself.
+
+> [!WARNING]
+> Restarting `waytorandrd` applies the setup default again, which can turn the
+> panel back off while the monitor is still dark.
 
 ## Home Manager
 
