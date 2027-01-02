@@ -281,6 +281,15 @@ mod tests {
             ProfileSelectionDecision::SetupDefaultLayout(VirtualPreset::Builtin)
         ));
 
+        let mut blank_remembered = State::default();
+        blank_remembered
+            .remembered_setups
+            .insert(panel.setup_fingerprint(), panel.clone());
+        assert!(matches!(
+            select_profile_application_target(&panel, &[], &settings, &blank_remembered),
+            ProfileSelectionDecision::SetupDefaultLayout(VirtualPreset::Builtin)
+        ));
+
         let mut lit_panel = panel.clone();
         lit_panel.outputs.get_mut("eDP-1").unwrap().enabled = true;
         for topology in [

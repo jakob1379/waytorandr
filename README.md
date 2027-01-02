@@ -283,6 +283,10 @@ Mod+Ctrl+P allow-when-locked=true hotkey-overlay-title="Recover: Built-in Displa
 monitor is back on, run `waytorandr set auto` to return to the setup's default
 or best matching saved profile.
 
+On KDE Plasma, add `--force` to both commands. KScreen can't validate a layout
+before applying it, so waytorandr refuses to apply one without `--force`. The
+daemon has no such option, so it can't turn the panel on there by itself.
+
 > [!WARNING]
 > Restarting `waytorandrd` applies the setup default again, which can turn the
 > panel back off while the monitor is still dark.
